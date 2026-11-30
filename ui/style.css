@@ -400,6 +400,8 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 .tv-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .tv-code { width: 9.5em; height: var(--ctl-h); letter-spacing: .25em; text-align: center; font-variant-numeric: tabular-nums; }
 .tv-msg { flex-basis: 100%; }
+.tv-lines { margin-top: 12px; }
+.tv-lines select { width: 6em; }
 .tv-msg:empty { display: none; }
 .tv-msg.err { color: var(--err); }/* OBS canvas size under the Browser Source address */
 .canvas-size { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 10px; font-size: 13px; }

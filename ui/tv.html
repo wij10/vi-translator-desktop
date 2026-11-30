@@ -65,6 +65,11 @@
             const ride = AS.ridePlace(a, state.areas, state.area_fx, state.profile_opts, state.shown || {}, state.covers || {}, W, H,
               (f, e) => AS.measureBox(probe, f, state.style, state.profile_opts, e, k, H, a.w * W));
             AS.drawLine(box, a, state.style, state.profile_opts, state.area_fx, ev, cover, k, H, { W, H, ox: r.x, oy: r.y, areaW: px.w, areaH: px.h, ride });
+            // (the lines just before it, above it: "Lines on the TV" in the app)
+            const older = (state.older || {})[a.id];
+            if (older && ev && ev.segments && ev.segments.length) {
+              AS.drawOlder(box, a, state.style, state.profile_opts, ev, older, k, H, Math.min(Math.max(box.offsetWidth, px.w), W * 0.92));
+            }
           }
         }
         AS.renderScreen(screenEl, state.screen, state.reason || [], state.profile_opts);

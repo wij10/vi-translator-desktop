@@ -5,6 +5,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 /// Menu text translations, for one target language (the translator's answers in another are dropped).
 #[derive(Default)]
@@ -61,6 +62,92 @@ pub struct Live {
     pub tvs: crate::tv::Tvs,
     /// the "Live translations" switch is off: the home-network page gets no lines meanwhile
     pub live_off: AtomicBool,
+    /// Area id -> the lines shown there before the one up now, for the TV's older lines
+    /// (Config::tv_lines). See `line_shown` and `line_hidden`.
+    pub older: Mutex<HashMap<String, Older>>,
+}
+
+/// The lines an area showed lately, oldest first, and since when it has been blank.
+#[derive(Default)]
+pub struct Older {
+    lines: VecDeque<serde_json::Value>,
+    blank_since: Option<Instant>,
+}
+
+/// Older lines kept per area (the TV shows up to this many above the newest).
+pub const OLDER_KEEP: usize = 3;
+/// An area blank this long starts a new conversation: the lines before go.
+pub const OLDER_GAP: Duration = Duration::from_secs(8);
+
+/// Areas whose older lines the TV shows: the spoken lines (subtitles, and the player's own areas),
+/// not GTA VI's help box or its instructions, which say one thing at a time.
+pub fn keeps_older(area: &str) -> bool {
+    !matches!(area, "help" | "instructions")
+}
+
+/// `area` shows `now` in place of `was` (what it showed until now, if anything).
+pub fn line_shown(live: &Live, area: &str, was: Option<serde_json::Value>, now: &serde_json::Value) {
+    line_shown_at(live, area, was, now, Instant::now());
+}
+
+fn line_shown_at(live: &Live, area: &str, was: Option<serde_json::Value>, now: &serde_json::Value, at: Instant) {
+    let mut all = live.older.lock().unwrap();
+    let o = all.entry(area.to_string()).or_default();
+    // (blank a while: another conversation)
+    if o.blank_since.take().is_some_and(|t| at.saturating_duration_since(t) >= OLDER_GAP) {
+        o.lines.clear();
+    }
+    // (the same line sent again, with the game's colours: not an older one)
+    if let Some(w) = was.filter(|w| w["at"] != now["at"]) {
+        keep_older(o, w);
+    }
+}
+
+/// `area` went blank; it showed `was` until now.
+pub fn line_hidden(live: &Live, area: &str, was: Option<serde_json::Value>) {
+    line_hidden_at(live, area, was, Instant::now());
+}
+
+fn line_hidden_at(live: &Live, area: &str, was: Option<serde_json::Value>, at: Instant) {
+    let mut all = live.older.lock().unwrap();
+    let o = all.entry(area.to_string()).or_default();
+    if let Some(w) = was {
+        keep_older(o, w);
+    }
+    o.blank_since.get_or_insert(at);
+}
+
+/// Keep a line that was shown (only what the TV draws it with), unless it says nothing or the same
+/// as the one kept before it.
+fn keep_older(o: &mut Older, ev: serde_json::Value) {
+    let plain = |v: &serde_json::Value| -> String {
+        v["segments"].as_array().map(|s| s.iter().filter_map(|p| p[0].as_str()).collect::<String>()).unwrap_or_default().trim().to_string()
+    };
+    let text = plain(&ev);
+    if text.is_empty() || o.lines.back().is_some_and(|l| plain(l) == text) {
+        return;
+    }
+    o.lines.push_back(serde_json::json!({ "segments": ev["segments"], "line_h": ev["line_h"] }));
+    while o.lines.len() > OLDER_KEEP {
+        o.lines.pop_front();
+    }
+}
+
+/// The older lines for each area showing a line now: the last `n`, oldest first.
+fn older_view(live: &Live, shown: &HashMap<String, serde_json::Value>, n: usize) -> serde_json::Value {
+    let mut out = serde_json::Map::new();
+    if n == 0 {
+        return out.into();
+    }
+    let all = live.older.lock().unwrap();
+    for (area, o) in all.iter() {
+        if !keeps_older(area) || o.lines.is_empty() || !shown.contains_key(area) {
+            continue;
+        }
+        let skip = o.lines.len().saturating_sub(n);
+        out.insert(area.clone(), o.lines.iter().skip(skip).cloned().collect::<Vec<_>>().into());
+    }
+    out.into()
 }
 
 /// How many recent lines the page can fetch.
@@ -97,12 +184,14 @@ pub fn push(live: &Live, area: &str, en: &str, en_segments: &[(String, Option<St
 /// beyond that (keys, passwords) or the picture; private screen text is never in `screen` (it's
 /// taken out before a page is shown).
 pub fn overlay_state(cfg: &Mutex<crate::config::Config>, live: &Live) -> serde_json::Value {
-    let (areas, style, profile_opts, overlays, lang) = {
+    let (areas, style, profile_opts, overlays, lang, tv_lines) = {
         let c = cfg.lock().unwrap();
-        (c.areas.clone(), c.style.clone(), c.profile_opts.clone(), c.overlays_enabled, c.target_lang.clone())
+        (c.areas.clone(), c.style.clone(), c.profile_opts.clone(), c.overlays_enabled, c.target_lang.clone(), c.tv_lines)
     };
     // (each area's effects as they apply: the player's own, else the game's default)
     let area_fx = cfg.lock().unwrap().fx_all();
+    let shown = live.shown.lock().unwrap().clone();
+    let older = older_view(live, &shown, (tv_lines.clamp(1, OLDER_KEEP as u32 + 1) - 1) as usize);
     serde_json::json!({
         "build": crate::net::build_id(),
         "areas": areas,
@@ -111,7 +200,9 @@ pub fn overlay_state(cfg: &Mutex<crate::config::Config>, live: &Live) -> serde_j
         // the header's Overlays switch: off = draw nothing
         "overlays": overlays,
         "lang": lang,
-        "shown": live.shown.lock().unwrap().clone(),
+        "shown": shown,
+        // (the TV page: the lines before the newest, drawn above it; Config::tv_lines)
+        "older": older,
         "covers": live.covers.lock().unwrap().clone(),
         "phone": live.phone.lock().unwrap().clone(),
         "area_fx": area_fx,
@@ -156,5 +247,76 @@ mod tests {
             assert!(v.get(key).is_some(), "{key}");
         }
         assert!(v.get("status").is_none() && v.get("frame").is_none() && v.get("preview").is_none());
+    }
+
+    fn line(text: &str, at: u64) -> serde_json::Value {
+        serde_json::json!({ "area": "subtitles", "segments": [[text, null]], "line_h": 0.03, "at": at })
+    }
+
+    /// Show `text` in `area` at `t` (what the presenter does), the way engine.rs does it.
+    fn show(live: &Live, area: &str, text: &str, at: u64, t: Instant) {
+        let now = line(text, at);
+        let was = live.shown.lock().unwrap().insert(area.into(), now.clone());
+        line_shown_at(live, area, was, &now, t);
+    }
+
+    fn hide(live: &Live, area: &str, t: Instant) {
+        let was = live.shown.lock().unwrap().remove(area);
+        line_hidden_at(live, area, was, t);
+    }
+
+    fn older_texts(c: &Mutex<Config>, live: &Live, area: &str) -> Vec<String> {
+        let v = overlay_state(c, live);
+        v["older"][area].as_array().map(|l| l.iter().map(|x| x["segments"][0][0].as_str().unwrap().to_string()).collect()).unwrap_or_default()
+    }
+
+    #[test]
+    fn the_tv_gets_the_lines_before_the_newest() {
+        let c = Mutex::new(Config { tv_lines: 3, ..Config::default() });
+        let live = Live::default();
+        let t = Instant::now();
+        show(&live, "subtitles", "one", 1, t);
+        assert!(older_texts(&c, &live, "subtitles").is_empty());
+        show(&live, "subtitles", "two", 2, t);
+        show(&live, "subtitles", "two", 2, t); // (the same line again, with the game's colours)
+        // a short blank between two lines: still the same conversation
+        hide(&live, "subtitles", t);
+        assert!(overlay_state(&c, &live)["older"].get("subtitles").is_none(), "nothing above a blank area");
+        show(&live, "subtitles", "three", 3, t + Duration::from_secs(2));
+        show(&live, "subtitles", "four", 4, t + Duration::from_secs(3));
+        assert_eq!(older_texts(&c, &live, "subtitles"), ["two", "three"]);
+        // one line: the newest alone
+        c.lock().unwrap().tv_lines = 1;
+        assert!(overlay_state(&c, &live)["older"].as_object().unwrap().is_empty());
+        // more than the app keeps: as many as it keeps
+        c.lock().unwrap().tv_lines = 99;
+        assert_eq!(older_texts(&c, &live, "subtitles"), ["one", "two", "three"]);
+    }
+
+    #[test]
+    fn a_long_blank_starts_a_new_conversation() {
+        let c = Mutex::new(Config { tv_lines: 2, ..Config::default() });
+        let live = Live::default();
+        let t = Instant::now();
+        show(&live, "subtitles", "one", 1, t);
+        hide(&live, "subtitles", t + Duration::from_secs(1));
+        // (hidden again later: the blank started at the first)
+        hide(&live, "subtitles", t + Duration::from_secs(5));
+        show(&live, "subtitles", "two", 2, t + Duration::from_secs(1) + OLDER_GAP);
+        assert!(older_texts(&c, &live, "subtitles").is_empty());
+    }
+
+    #[test]
+    fn the_help_box_shows_its_newest_line_alone() {
+        let c = Mutex::new(Config { tv_lines: 3, ..Config::default() });
+        let live = Live::default();
+        let t = Instant::now();
+        show(&live, "help", "one", 1, t);
+        show(&live, "help", "two", 2, t);
+        show(&live, "area_x", "one", 1, t);
+        show(&live, "area_x", "two", 2, t);
+        let v = overlay_state(&c, &live);
+        assert!(v["older"].get("help").is_none());
+        assert_eq!(older_texts(&c, &live, "area_x"), ["one"]);
     }
 }

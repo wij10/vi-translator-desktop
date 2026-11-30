@@ -273,6 +273,8 @@ I18N.add("th", {
   "Show on a TV": "แสดงบนทีวี",
   "The translations over the game on a Google TV, Android TV, LG or Samsung TV, with the VI Translator app. Open the app on the TV, then connect it here with the code it shows.": "คำแปลบนเกมในทีวี Google TV, Android TV, LG หรือ Samsung ด้วยแอป VI Translator เปิดแอปบนทีวี แล้วเชื่อมต่อที่นี่ด้วยรหัสที่ทีวีแสดง",
   "Connect a TV": "เชื่อมต่อทีวี",
+  "Lines on the TV": "จำนวนบรรทัดบนทีวี",
+  "The newest line, and above it the ones just before it, smaller and lighter. A pause of a few seconds starts again from one line.": "บรรทัดล่าสุด และบรรทัดก่อนหน้าซ้อนอยู่ด้านบน ตัวเล็กและจางกว่า ถ้าเงียบไปสักพักจะเริ่มนับใหม่จากบรรทัดเดียว",
   "Connected TVs": "ทีวีที่เชื่อมต่อแล้ว",
   "Remove": "นำออก",
   "Looking for TVs…": "กำลังค้นหาทีวี…",

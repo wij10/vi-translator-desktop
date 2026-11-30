@@ -344,6 +344,10 @@ pub struct Config {
     pub shown: std::collections::BTreeMap<String, Shown>,
     /// The home-network page may switch the overlays, the live translations and what is shown.
     pub lan_control: bool,
+    /// How many lines a connected TV shows in each area that keeps a conversation (see
+    /// `live::keeps_older`): the newest, and above it the ones just before it, smaller and lighter
+    /// (1 = the newest alone). 1 to `live::OLDER_KEEP` + 1.
+    pub tv_lines: u32,
     /// The home-network page can take snapshots too.
     pub snap_lan: bool,
     /// What covers the English under a translation: "blur" (the picture, blurred) or "solid".
@@ -799,6 +803,7 @@ impl Default for Config {
             snap_gemini_key: String::new(),
             shown: cover_shown(),
             lan_control: true,
+            tv_lines: 1,
             snap_save: true,
             snap_lan: true,
             snap_style: "blur".into(),

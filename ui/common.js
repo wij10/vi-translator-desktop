@@ -1798,6 +1798,33 @@ window.AS = (() => {
     return box.style.display !== "none";
   }
 
+  // The lines just before the newest (the TV page, Config::tv_lines): stacked right above its box,
+  // oldest on top, each in a box of its own in the same look, smaller and lighter (as PS Sub on a TV).
+  // They're inside the newest's box (placed above it), so they move with it wherever it goes.
+  // lines: [{segments, line_h}], oldest first; ev: the newest (for its look); maxW: their widest, px.
+  const OLDER_SCALE = 0.75;
+  function drawOlder(box, a, baseStyle, opts, ev, lines, k, sizeH, maxW) {
+    if (!lines || !lines.length || box.style.display === "none") return;
+    const L = look(a, styleOf(a, baseStyle), opts, (ev && ev.text_box) || null);
+    const style = Object.assign({}, L.style, { bg_opacity: Math.min(L.style.bg_opacity, 0.5) });
+    if (!box.style.position) box.style.position = "relative"; // (their place is the box's)
+    const wrap = document.createElement("div");
+    Object.assign(wrap.style, {
+      position: "absolute", left: "50%", bottom: "100%", transform: "translateX(-50%)",
+      display: "flex", flexDirection: "column", alignItems: "center",
+      width: "max-content", maxWidth: `${Math.max(maxW, 60)}px`, marginBottom: `${2 * k}px`, pointerEvents: "none",
+    });
+    for (const l of lines) {
+      if (!l || !l.segments || !l.segments.length) continue;
+      const row = document.createElement("div");
+      wrap.appendChild(row);
+      const px = matchedPx(a, l.line_h, sizeH);
+      renderBox(row, l.segments, style, k, (a.font_scale || 1) * OLDER_SCALE, "above_text", L.area, px * OLDER_SCALE, { probe: true });
+      Object.assign(row.style, { opacity: "0.85", transition: "none" });
+    }
+    box.appendChild(wrap);
+  }
+
   // Right under the game's box, with exactly its left and right edges (the text wraps inside).
   function placeUnderGameBox(box, gb, lineH, W, H, ox, oy) {
     const lh = lineH * H;
@@ -1833,5 +1860,5 @@ window.AS = (() => {
   // An area's text style: its own, else the profile's (areas from before had none of their own).
   const styleOf = (area, base) => (area && area.style) || base;
 
-  return { _phone: { PHONE_BOX: PHONE_BOX, PHONE_FIT: PHONE_FIT, PHONE_QUAD: PHONE_QUAD }, STEADY, steady, setLang, styleOf, esc, segHtml, rectFor, alignOf, anchor, renderBox, renderScreen, matchedPx, placeUnderText, atText, placeAtText, look, COVER, fxOf, coverLook, drawLine, ridePlace, measureBox, renderPhone };
+  return { _phone: { PHONE_BOX: PHONE_BOX, PHONE_FIT: PHONE_FIT, PHONE_QUAD: PHONE_QUAD }, STEADY, steady, setLang, styleOf, esc, segHtml, rectFor, alignOf, anchor, renderBox, renderScreen, matchedPx, placeUnderText, atText, placeAtText, look, COVER, fxOf, coverLook, drawLine, drawOlder, ridePlace, measureBox, renderPhone };
 })();

@@ -564,14 +564,24 @@ fn present_loop(sink: Arc<dyn Sink>, rx: mpsc::Receiver<PMsg>, live: Arc<Live>) 
                             .map(|(t, c)| if c.as_deref().is_some_and(|c| c.starts_with("icon:")) { "🎮" } else { t.as_str() })
                             .collect();
                         live.on_screen.lock().unwrap().insert(area.clone(), serde_json::json!({ "en": ev.en, "ar": ar.trim() }));
-                        live.shown.lock().unwrap().insert(area.clone(), serde_json::to_value(&ev).unwrap_or_default());
+                        {
+                            // (the line it replaces goes above it on the TV: both changed under one lock)
+                            let now = serde_json::to_value(&ev).unwrap_or_default();
+                            let mut shown = live.shown.lock().unwrap();
+                            let was = shown.insert(area.clone(), now.clone());
+                            crate::live::line_shown(&live, &area, was, &now);
+                        }
                         crate::live::push(&live, &area, &ev.en, &ev.en_segments, &ev.segments, ev.at);
                         sink.emit("translation", serde_json::to_value(&ev).unwrap_or_default());
                     }
                 }
                 Act::Hide { area } => {
                     live.on_screen.lock().unwrap().remove(&area);
-                    live.shown.lock().unwrap().remove(&area);
+                    {
+                        let mut shown = live.shown.lock().unwrap();
+                        let was = shown.remove(&area);
+                        crate::live::line_hidden(&live, &area, was);
+                    }
                     let ev = TranslationEvent { area, en: String::new(), en_segments: Vec::new(), segments: Vec::new(), stats: String::new(), error: None, line_h: 0.0, text_box: None, game_box: None, cached: false, at: 0 };
                     sink.emit("translation", serde_json::to_value(&ev).unwrap_or_default());
                 }
@@ -906,6 +916,7 @@ impl Reader {
             last_lang = c.target_lang.clone();
             let l = langs::get(&c.target_lang);
             *ctx.live.live_lang.lock().unwrap() = serde_json::json!({ "code": l.code, "rtl": l.rtl });
+            ctx.live.older.lock().unwrap().clear(); // (the TV's older lines too)
             ctx.memory.lock().unwrap().set_lang(&c.target_lang);
             menu_asked.clear();
             menu_states.clear();
