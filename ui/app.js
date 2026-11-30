@@ -939,6 +939,7 @@ async function updateLan() {
   const box = $("lan-info");
   $("lan-on").checked = !!cfg.lan_page;
   $("lan-control").checked = cfg.lan_control !== false;
+  $("tv_lines").value = String(Math.min(Math.max(cfg.tv_lines || 1, 1), 4));
   if (!cfg.lan_page) { box.textContent = t("Off. Turn it on to read the live translations on another device on your home network."); return; }
   try {
     const i = await invoke("lan_info");
@@ -963,6 +964,7 @@ $("lan-info").addEventListener("click", (e) => {
 });
 $("lan-on").addEventListener("change", (e) => { cfg.lan_page = e.target.checked; save(false); setTimeout(updateLan, 900); });
 $("lan-control").addEventListener("change", (e) => { cfg.lan_control = e.target.checked; save(false); });
+$("tv_lines").addEventListener("change", (e) => { cfg.tv_lines = parseInt(e.target.value, 10) || 1; save(false); });
 setInterval(() => { if (cfg && !$("tab-show").classList.contains("hidden")) updateLan(); if (cfg) updateTvs(); }, 3000);
 
 // TVs (the VI Translator app on the TV): find the ones waiting on the home network, connect one with the

@@ -419,6 +419,8 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; margin:
 .tv-msg { flex-basis: 100%; }
 .tv-addr { flex: 1 1 9em; min-width: 0; height: var(--ctl-h); }
 #tv-type { margin-top: 8px; }
+.tv-lines { margin-top: 12px; }
+.tv-lines select { width: 6em; }
 .tv-msg:empty { display: none; }
 .tv-msg.err { color: var(--err); }/* OBS canvas size under the Browser Source address */
 .canvas-size { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 10px; font-size: 13px; }
