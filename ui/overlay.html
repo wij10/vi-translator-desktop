@@ -35,6 +35,7 @@
       // The "__phone" window covers the whole game and draws the phone's translations beside it.
       const PHONE = AREA === "__phone";
       let phone = null;
+      let help = null;
       // The "__buttons" window covers the whole game and draws its buttons bottom right, translated.
       const BUTTONS = AREA === "__buttons";
       let buttons = null;
@@ -44,6 +45,13 @@
         if (!cfg) return;
         if (PHONE) {
           AS.renderPhone(wrap, phone);
+          // (GTA VI's help box too, in this window over the whole game: its translation right under it)
+          if (help) {
+            const hp = document.createElement("div");
+            Object.assign(hp.style, { position: "absolute", left: "0", top: "0", width: "100%", height: "100%" });
+            wrap.appendChild(hp);
+            AS.renderHelp(hp, help);
+          }
           return;
         }
         if (BUTTONS) {
@@ -98,6 +106,7 @@
       if (PHONE) {
         invoke("get_phone").then((p) => { phone = p; draw(); }).catch(() => {});
         listen("phone", (e) => { phone = e.payload; draw(); });
+        listen("help", (e) => { help = e.payload; draw(); });
       }
       if (BUTTONS) {
         invoke("get_buttons").then((b) => { buttons = b; draw(); }).catch(() => {});

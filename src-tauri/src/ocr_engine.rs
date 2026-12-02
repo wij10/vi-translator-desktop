@@ -32,8 +32,10 @@ pub trait PlatformOcr: Sized {
 
 impl PlatformOcr for Ocr {
     fn new() -> Result<Self> {
-        // (the game's pages and snapshots: PaddleOCR, once its models are ready — ocr_paddle.rs)
-        Ok(Ocr::with_engine(Box::new(engine::Engine::new()?)).with_pages(Box::new(crate::ocr_paddle::Engine)))
+        // (PaddleOCR, once its models are ready — ocr_paddle.rs — as on the phones: for the subtitles, the instructions,
+        // the help box, the map's place box, the phone's chats and bubble, and snapshots; the menus' pages with the
+        // system's reader)
+        Ok(Ocr::with_engine(Box::new(engine::Engine::new()?)).with_pages_where_asked(Box::new(crate::ocr_paddle::Engine)))
     }
     fn init_thread() {
         engine::Engine::init_thread();

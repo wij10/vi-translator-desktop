@@ -24,8 +24,6 @@ sha2 = "0.10"
 tauri = { version = "2", features = ["custom-protocol"] }
 # the snapshot's keyboard shortcut, pressed in the game
 tauri-plugin-global-shortcut = "2.4.1"
-# the game's pages read with PaddleOCR (PP-OCRv6 on ONNX Runtime: ocr_paddle.rs)
-oar-ocr = "0.11.0"
 # Debugging: choosing a video or a recording to play (the Debug tab)
 tauri-plugin-dialog = "2"
 ed25519-dalek = "2"
@@ -37,6 +35,9 @@ jpeg-encoder = { version = "0.7.1", features = ["simd"] }
 # Intel Macs, whose app translates with the reviewed translations and the online services
 [target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
 vi-translator-core = { path = "../core", features = ["offline"] }
+# the game's pages read with PaddleOCR (PP-OCRv6 on ONNX Runtime: ocr_paddle.rs); not on Intel Macs either
+# (ocr_paddle_none.rs: the system's reader there)
+oar-ocr = "0.11.0"
 
 # Windows: OCR, window capture, capture cards and fonts through the system's own APIs
 [target.'cfg(windows)'.dependencies]

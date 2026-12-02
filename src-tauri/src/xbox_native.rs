@@ -532,17 +532,20 @@ impl HomeWatch {
         std::thread::spawn(move || {
             let Ok(rt) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
             let mut w = xb::focus::HomeWatch::new();
+            // (the console's status, else presence for a console whose status names no app)
+            let mut front = xb::focus::Front::new();
             let mut focus: Option<String> = None;
             while !st.load(Ordering::Relaxed) {
                 if !here.load(Ordering::Relaxed) || w.paused() {
-                    let f = rt.block_on(account.focus(&console));
+                    let f = rt.block_on(front.ask(&account, &console));
                     if st.load(Ordering::Relaxed) {
                         break;
                     }
                     if let Ok(now) = &f {
                         if *now != focus {
                             focus = now.clone();
-                            eprintln!("[xbox] in front: {}", focus.as_deref().unwrap_or("?"));
+                            let by = if front.by_presence() { "presence: " } else { "" };
+                            eprintln!("[xbox] in front: {by}{}", focus.as_deref().unwrap_or("?"));
                         }
                     }
                     match w.on_check(f.as_ref().map(|f| f.as_deref()), Instant::now()) {
@@ -551,7 +554,8 @@ impl HomeWatch {
                         xb::focus::Action::Keep => {}
                     }
                 }
-                let until = Instant::now() + w.wait();
+                let wait = if front.by_presence() { w.wait().max(xb::focus::CHECK_PRESENCE) } else { w.wait() };
+                let until = Instant::now() + wait;
                 while Instant::now() < until && !st.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_millis(200));
                 }

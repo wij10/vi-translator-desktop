@@ -15,7 +15,11 @@ mod fonts;
 mod hotkey;
 // the platform's OCR engine, for the core's text reading
 mod ocr_engine;
-// the accurate reader for the game's pages (PaddleOCR)
+// the accurate reader for the game's pages (PaddleOCR; none on Intel Macs, which ONNX Runtime has no build for)
+#[cfg(not(all(target_os = "macos", target_arch = "x86_64")))]
+mod ocr_paddle;
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+#[path = "ocr_paddle_none.rs"]
 mod ocr_paddle;
 mod overlay;
 mod picture_find;

@@ -167,7 +167,8 @@ pub fn position_loop(app: AppHandle, cfg: Arc<Mutex<Config>>, shared: Arc<Shared
         };
         wanted.push((SCREEN_LABEL.into(), "__screen".into(), "screen".into(), screen_rect));
         // GTA VI's phone held up: its translations beside it, over the whole picture
-        let phone_on = shared.phone_active.load(Ordering::Relaxed);
+        // (and GTA VI's help box, drawn in the same window: its translation right under it)
+        let phone_on = shared.phone_active.load(Ordering::Relaxed) || shared.help.lock().unwrap().is_some();
         // (a page up too — the game's button bar with a map pin picked in a chat: the phone's bubbles all the same)
         let phone_rect = match (visible && phone_on, client) {
             (true, Some((_, _, cw, ch))) => Some((0, 0, cw, ch)),

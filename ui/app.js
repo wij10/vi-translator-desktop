@@ -2,8 +2,6 @@ const { invoke } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 const $ = (id) => document.getElementById(id);
 
-// The game profile's switch "Read taller subtitle stacks" (the core's config.rs TALL), with its page switches.
-const TALL = "subtitle_tall";
 let cfg = null;
 let frameSize = { w: 0, h: 0 }; // captured window size (physical px)
 let shown = { w: 0, h: 0 }; // preview image size on screen (CSS px)
@@ -196,6 +194,13 @@ function drawLayer() {
     layer.appendChild(ph);
     AS.renderPhone(ph, phoneNow);
   }
+  // (GTA VI's help box, top left: its translation right under it)
+  if (overlays && helpNow && !screen.layout) {
+    const hp = document.createElement("div");
+    Object.assign(hp.style, { position: "absolute", left: "0", top: "0", width: `${shown.w}px`, height: `${shown.h}px`, pointerEvents: "none" });
+    layer.appendChild(hp);
+    AS.renderHelp(hp, helpNow);
+  }
   // (the game's buttons bottom right, translated: beside whatever else is up)
   if (overlays && buttonsNow) {
     const bt = document.createElement("div");
@@ -204,7 +209,7 @@ function drawLayer() {
     AS.renderButtons(bt, buttonsNow, cfg.profile_opts);
   }
   if (screen.layout) {
-    for (const a of cfg.areas) layer.appendChild(areaBox(a));
+    for (const a of cfg.areas) if (!a.unlisted) layer.appendChild(areaBox(a));
     return;
   }
   const k = shown.h / 1080;
@@ -217,6 +222,8 @@ function drawLayer() {
   const probe = document.createElement("div");
   layer.appendChild(probe);
   for (const a of cfg.areas) {
+    // (a part of the game the app reads by itself, GTA VI's help box: its translation shown, but no region to edit)
+    if (a.unlisted && !(a.enabled && overlays && (shownNow[a.id] || lastSeen[a.id]))) continue;
     const px = { x: a.x * shown.w, y: a.y * shown.h, w: a.w * shown.w, h: a.h * shown.h };
     // Arabic region (same placement maths as the real overlay). Drag it to place the Arabic anywhere.
     if (a.enabled) {
@@ -243,12 +250,14 @@ function drawLayer() {
         AS.renderBox(box, segs, L.style, k, a.font_scale, L.placement, L.area, 0);
         if (AS.atText(L.placement)) AS.placeAtText(box, L.placement, null, 0, shown.w, shown.h, r.x, r.y, px.w, px.h, null);
       }
-      band.insertAdjacentHTML("beforeend", `<div class="tag">${AS.esc(t("Translation · {name}", { name: a.name }))}</div>`);
-      addHandles(band, a, "out");
-      band.addEventListener("mousedown", (e) => startDrag(e, a, "move", "out"));
+      if (!a.unlisted) {
+        band.insertAdjacentHTML("beforeend", `<div class="tag">${AS.esc(t("Translation · {name}", { name: a.name }))}</div>`);
+        addHandles(band, a, "out");
+        band.addEventListener("mousedown", (e) => startDrag(e, a, "move", "out"));
+      }
       layer.appendChild(band);
     }
-    layer.appendChild(areaBox(a));
+    if (!a.unlisted) layer.appendChild(areaBox(a));
   }
 }
 
@@ -1543,7 +1552,8 @@ function bindFx(c, a) {
 function renderAreas() {
   const list = $("area-list");
   list.innerHTML = "";
-  for (const a of cfg.areas) {
+  // (not the game's parts the app reads by itself, GTA VI's help box: switched in Game pages)
+  for (const a of cfg.areas.filter((x) => !x.unlisted)) {
     const c = document.createElement("div");
     c.className = `card${a.id === selected ? " selected" : ""}`;
     c.dataset.id = a.id;
@@ -1565,11 +1575,11 @@ function renderAreas() {
         <select class="bgm grow">${[["", "Its text style's box"], ["none", "None — outlined text, like game subtitles"], ["game", "Game-style dark box"]]
           .map(([v, txt]) => `<option value="${v}" ${(a.background || "") === v ? "selected" : ""}>${t(txt)}</option>`).join("")}</select>
       </div>
-      <label class="check"><input type="checkbox" class="ms" ${a.match_size !== false ? "checked" : ""}/> ${t("Match the game's text size")}</label>
+      ${readerField(["area:" + a.id])}
       <label class="check"><input type="checkbox" class="co" ${a.centered_only ? "checked" : ""}/> ${t("Only text centred in the picture (subtitles)")}</label>
       ${fxFields(a)}
       <div class="row field inline-label">
-        <label>${a.match_size !== false ? t("Fine-tune") : t("Text size")}</label>
+        <label class="fsl">${a.match_size !== false ? t("Fine-tune") : t("Text size")}</label>
         <input type="range" class="fs" ${rangeAttrs(a.font_scale, 0.5, 2, 0.05)} />
         <span class="val fsv">${Math.round(a.font_scale * 100)}%</span>
       </div>
@@ -1593,6 +1603,7 @@ function renderAreas() {
     c.addEventListener("mousedown", () => { if (selected !== a.id) { selected = a.id; highlightCards(); drawLayer(); } });
     c.querySelector(".en").addEventListener("change", (e) => { a.enabled = e.target.checked; setShown("area", a.id, a.enabled); renderPages(); save(); });
     c.querySelector(".nm").addEventListener("input", (e) => { a.name = e.target.value; save(); });
+    bindReaders(c);
     c.querySelector(".pl").addEventListener("change", (e) => {
       if (e.target.value === "custom") toCustom(a); // start the custom region where the Arabic is now
       else a.placement = e.target.value;
@@ -1611,7 +1622,6 @@ function renderAreas() {
     const det = c.querySelector(".area-style");
     det.addEventListener("toggle", () => { if (det.open) styleOpen.add(a.id); else styleOpen.delete(a.id); });
     renderStyleForm(det.querySelector(".form"), a);
-    c.querySelector(".ms").addEventListener("change", (e) => { a.match_size = e.target.checked; renderAreas(); save(); });
     c.querySelector(".co").addEventListener("change", (e) => { a.centered_only = e.target.checked; save(); });
     bindFx(c, a);
     const ff = c.querySelector(".ff");
@@ -1732,16 +1742,29 @@ function renderStyleForm(form, a) {
       f.innerHTML = `<label>${t(label)}</label><div class="inline"><input type="range" ${rangeAttrs(s[key], min, max, step)} />
         <input type="number" min="${min}" max="${max}" step="${step}" value="${AS.esc(s[key])}" style="width:72px" /><span class="val" style="min-width:18px">px</span></div>`;
       const [range, num] = f.querySelectorAll("input");
-      // the text size, while the area matches the game's: the game's size is used (its Fine-tune
-      // changes it), so this one is greyed out and says so
-      if (key === "font_size" && a.match_size !== false) {
-        range.disabled = num.disabled = true;
-        range.dataset.matched = num.dataset.matched = "1"; // (lockControls keeps them off)
-        f.style.opacity = "0.55";
-        f.insertAdjacentHTML("beforeend", `<div class="muted small" style="margin:4px 0 0">${t("Follows the game's text size. Change it with Fine-tune above, or untick “Match the game's text size”.")}</div>`);
+      // the text size: "Match the game's text size" just above it, and a size picked here unticks it (the size
+      // picked is the one used from then on)
+      let unmatch = () => {};
+      if (key === "font_size") {
+        const ms = document.createElement("label");
+        ms.className = "check";
+        ms.innerHTML = `<input type="checkbox" class="ms" ${a.match_size !== false ? "checked" : ""}/> ${t("Match the game's text size")}`;
+        f.prepend(ms);
+        const box = ms.querySelector("input");
+        // (the card's size slider: the game's size fine-tuned while matching, the text's own size otherwise)
+        const card = form.closest(".card");
+        const sizeLabel = () => card?.querySelector(".fsl") && (card.querySelector(".fsl").textContent = a.match_size !== false ? t("Fine-tune") : t("Text size"));
+        box.addEventListener("change", (e) => { a.match_size = e.target.checked; sizeLabel(); drawLayer(); save(); });
+        unmatch = () => {
+          if (a.match_size === false) return;
+          a.match_size = false;
+          box.checked = false;
+          sizeLabel();
+        };
       }
-      range.addEventListener("input", () => { const v = rangeMoved(range, min, max, step); num.value = v; setStyle(key, v); });
+      range.addEventListener("input", () => { unmatch(); const v = rangeMoved(range, min, max, step); num.value = v; setStyle(key, v); });
       num.addEventListener("change", () => {
+        unmatch();
         const v = Math.min(Math.max(Number(num.value) || s[key], min), max);
         num.value = range.value = v;
         setStyle(key, v);
@@ -1869,10 +1892,42 @@ function renderTiming() {
 // setting it starts with changes (stream.rs).
 let STREAM_ITEMS = [];
 function renderStreaming() {
-  const form = $("stream-form");
+  renderItems("stream-form", STREAM_ITEMS);
+}
+
+// Each read area's and game page's text reader, chosen on its own item (the core's settings schema: `readers`, its
+// label, choices and what's read with PaddleOCR unless chosen; config.json's `readers`). None: this build has only
+// the system's reader.
+let READERS = null;
+
+/** What reads [key] ("area:<id>", "page:<switch id>", "chat", "bubble"): the player's choice, else the app's. */
+const readerOf = (key) => cfg.readers?.[key] || (READERS?.paddle_by_default.includes(key) ? "paddle" : "system");
+
+/** The text reader's choice for the things [keys] (one item: an area, a game page switch), as a field. */
+function readerField(keys) {
+  if (!READERS || !keys.length) return "";
+  const cur = readerOf(keys[0]);
+  return `<div class="row field inline-label reader-field">
+        <label>${t(READERS.label)}</label>
+        <select class="grow" data-keep data-reader="${AS.esc(keys.join("|"))}">${READERS.options.map((o) => `<option value="${o.value}" ${o.value === cur ? "selected" : ""}>${t(o.label)}</option>`).join("")}</select>
+      </div>`;
+}
+
+/** The text reader fields in [root]: a choice is saved for each of its item's things. */
+function bindReaders(root) {
+  root.querySelectorAll("[data-reader]").forEach((el) => el.addEventListener("change", () => {
+    cfg.readers = cfg.readers || {};
+    for (const k of el.dataset.reader.split("|")) cfg.readers[k] = el.value;
+    save(false);
+  }));
+}
+
+/** A settings schema section's check and select items, drawn into the form with id [formId]. */
+function renderItems(formId, list) {
+  const form = $(formId);
   if (!form) return;
   form.innerHTML = "";
-  for (const it of STREAM_ITEMS) {
+  for (const it of list) {
     const f = document.createElement("div");
     f.className = "field";
     const help = it.help ? `<div class="muted small" style="margin:4px 0 0">${t(it.help)}</div>` : "";
@@ -1880,7 +1935,8 @@ function renderStreaming() {
       f.innerHTML = `<label class="check" style="display:flex;color:var(--text);font-weight:600"><input type="checkbox" ${(cfg[it.key] ?? it.default) === true ? "checked" : ""}/> ${t(it.label)}</label>${help}`;
       f.querySelector("input").addEventListener("change", (e) => { cfg[it.key] = e.target.checked; save(false); });
     } else if (it.kind === "select") {
-      const cur = String(cfg[it.key] ?? it.default);
+      // (an empty choice is the app's default: the text readers' "")
+      const cur = String(cfg[it.key] === "" ? it.default : (cfg[it.key] ?? it.default));
       f.innerHTML = `<label>${t(it.label)}</label><select>${(it.options || []).map((o) => `<option value="${o.value}" ${String(o.value) === cur ? "selected" : ""}>${t(o.label)}</option>`).join("")}</select>${help}`;
       f.querySelector("select").addEventListener("change", (e) => {
         // (the numbers stay numbers in config.json)
@@ -2239,8 +2295,25 @@ document.addEventListener("keydown", (e) => {
 // (video_source.rs) and controlled here. The source before it is remembered to go back to.
 const VIDEO_PREFIX = "video:";
 const videoName = (v) => v.slice(VIDEO_PREFIX.length).split(/[\\/]/).filter(Boolean).pop() || v;
-const fmtTime = (ms) => { const s = ms / 1000; return `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`; };
+// (h:mm:ss.s — a long recording runs for hours: "3:57:10.0", not "237:10.0")
+const fmtTime = (ms) => {
+  const s = Math.max(0, ms) / 1000;
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  const sec = (s % 60).toFixed(1).padStart(4, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+};
 let vidState = null, vidDragging = false;
+// (where the player was just sent: shown until the video gets there — the player still told the old place until
+// the new picture came, and the control jumped back for a moment)
+let vidSeek = null;
+function seekTo(ms) {
+  const max = vidState?.dur_ms || Infinity;
+  ms = Math.min(Math.max(0, ms), max);
+  vidSeek = { ms, at: performance.now() };
+  $("vid-seek").value = ms;
+  $("vid-pos").textContent = fmtTime(ms);
+  return invoke("video_control", { cmd: { do: "seek", ms } }).catch((e) => log({ error: String(e) }));
+}
 
 function playVideo(path) {
   if (!path) return;
@@ -2282,8 +2355,11 @@ async function updateVideo() {
   $("vid-name").title = cfg.window_title.slice(VIDEO_PREFIX.length);
   const seek = $("vid-seek");
   seek.max = Math.max(1, st.dur_ms);
-  if (!vidDragging) seek.value = st.pos_ms;
-  $("vid-pos").textContent = fmtTime(vidDragging ? Number(seek.value) : st.pos_ms);
+  // (a seek on its way: its place kept until the video reaches it, two seconds at the most)
+  if (vidSeek && (Math.abs(st.pos_ms - vidSeek.ms) < 1500 || performance.now() - vidSeek.at > 2000)) vidSeek = null;
+  const pos = vidDragging ? Number(seek.value) : vidSeek ? vidSeek.ms : st.pos_ms;
+  if (!vidDragging) seek.value = pos;
+  $("vid-pos").textContent = fmtTime(pos);
   $("vid-dur").textContent = fmtTime(st.dur_ms);
   $("vid-play").textContent = st.playing ? "❚❚" : "▶";
   if (document.activeElement !== $("vid-rate")) $("vid-rate").value = String(st.rate);
@@ -2305,15 +2381,25 @@ $("vid-stop").addEventListener("click", stopVideo);
 $("vid-play").addEventListener("click", () => vidDo({ do: "toggle" }));
 $("vid-prev").addEventListener("click", () => vidDo({ do: "step", frames: -1 }));
 $("vid-next").addEventListener("click", () => vidDo({ do: "step", frames: 1 }));
-$("vid-back5").addEventListener("click", () => vidDo({ do: "seek", ms: Math.max(0, (vidState?.pos_ms || 0) - 5000) }));
-$("vid-fwd5").addEventListener("click", () => vidDo({ do: "seek", ms: (vidState?.pos_ms || 0) + 5000 }));
+// (from where it was last sent, while a seek is on its way: pressed again, it goes on from there)
+const vidPos = () => (vidSeek ? vidSeek.ms : vidState?.pos_ms || 0);
+$("vid-back5").addEventListener("click", () => seekTo(vidPos() - 5000));
+$("vid-fwd5").addEventListener("click", () => seekTo(vidPos() + 5000));
+// ← / → : 5 seconds back or on, while the player shows (not while typing in a field)
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  if ($("vid-player").hidden || document.body.dataset.tab !== "debug") return;
+  const el = document.activeElement;
+  if (el && el !== $("vid-seek") && (el.tagName === "TEXTAREA" || el.isContentEditable || (el.tagName === "INPUT" && el.type !== "range" && el.type !== "checkbox") || el.tagName === "SELECT")) return;
+  e.preventDefault();
+  seekTo(vidPos() + (e.key === "ArrowRight" ? 5000 : -5000));
+});
 $("vid-rate").addEventListener("change", (e) => vidDo({ do: "rate", rate: Number(e.target.value) }));
 $("vid-seek").addEventListener("input", (e) => {
   vidDragging = true;
-  $("vid-pos").textContent = fmtTime(Number(e.target.value));
-  invoke("video_control", { cmd: { do: "seek", ms: Number(e.target.value) } }).catch(() => {});
+  seekTo(Number(e.target.value));
 });
-$("vid-seek").addEventListener("change", () => { vidDragging = false; updateVideo(); });
+$("vid-seek").addEventListener("change", (e) => { vidDragging = false; seekTo(Number(e.target.value)); });
 
 function setSaveFrames(on) {
   cfg.debug_save_frames = on;
@@ -2715,6 +2801,8 @@ listen("config", (e) => {
 });
 // GTA VI's phone held up: its translations beside it, on the picture here too
 let phoneNow = null;
+let helpNow = null;
+listen("help", (e) => { helpNow = e.payload; drawLayer(); });
 listen("phone", (e) => { phoneNow = e.payload; drawLayer(); });
 // the game's buttons bottom right, translated
 let buttonsNow = null;
@@ -2843,7 +2931,6 @@ function renderProfile() {
     <p class="muted small">${isBuiltin(p)
       ? t("Built-in profiles get updates for the game automatically. A copy keeps your changes and stays yours.")
       : t("Your changes to read areas, text style and game pages are saved in this profile.")}</p>
-    ${isBuiltin(p) ? `
     <h3>${t("How translations look")}</h3>
     <div class="looks">
       <label class="look-opt"><span class="check" style="color:var(--text)"><input type="radio" name="pf-look" value="above" ${cover ? "" : "checked"}/> ${t("Above the game's text")}</span>
@@ -2851,9 +2938,9 @@ function renderProfile() {
       <label class="check look-sub"><input type="checkbox" id="pf-follow" ${follow ? "checked" : ""} ${cover ? "disabled" : ""}/> ${t("Follow the game's lines up and down")}</label>
       <label class="look-opt"><span class="check" style="color:var(--text)"><input type="radio" name="pf-look" value="cover" ${cover ? "checked" : ""}/> ${t("Over the game's text, on a black box that hides it")}</span>
         <div class="look-stage" data-look="cover"></div></label>
-    </div>` : ""}`;
-  // (built-in profiles only: a profile of your own places each area's translation itself. Kept like
-  // a game page's switch: in the profile, a built-in one too)
+    </div>`;
+  // (every profile, your own too: a copy kept the look it was copied with, and had nowhere to change it. Kept
+  // like a game page's switch: in the profile, a built-in one too)
   f.querySelectorAll('input[name="pf-look"]').forEach((el) => el.addEventListener("change", () => {
     const on = el.value === "cover" && el.checked;
     cfg.profile_opts.more = cfg.profile_opts.more || {};
@@ -2914,7 +3001,7 @@ async function drawLookPreviews(form) {
     const box = document.createElement("div");
     stage.appendChild(box);
     // (the game's size, as "Match the game's text size" gives it; the style's look otherwise)
-    const px = AS.matchedPx(Object.assign({}, area, { match_size: true }), tb[3], H, cover ? AS.COVER_MATCH : 0);
+    const px = AS.matchedPx(Object.assign({}, area, { match_size: true }), tb[3], H, cover ? AS.coverMatch(area) : 0);
     AS.renderBox(box, [[text || LOOK_LINE, null]], L.style, H / 360, area.font_scale, L.placement, L.area, px);
     AS.placeAtText(box, L.placement, tb, tb[3], W, H, 0, 0, W, H, null, { min: AS.fxOf(cfg.fx_view || cfg.area_fx, area.id).cover_min });
   }
@@ -2987,17 +3074,20 @@ async function renderPages() {
     for (const id of g.pages) { o.more[id] = on; setShown("page", id, on); }
   };
   const headings = Object.keys(CONTENT_GROUPS).filter((id) => switches.some((g) => g.group === id));
+  // (what a switch's text reader is for: its pages, its read areas, or the phone's chats or message bubble)
+  const switchReaders = (g) => g.setting === "phone_text" ? ["chat"] : g.setting === "phone_bubble" ? ["bubble"] : g.setting ? []
+    : [...g.areas.map((id) => "area:" + id), ...g.pages.map((id) => "page:" + id)];
   const content = switches.length ? `
     <div class="card">
       <div style="font-weight:600">${t("What's translated")}</div>
       <label class="check" style="margin-top:10px"><input type="checkbox" checked disabled data-keep/> ${t("Dialogue and subtitles")}</label>
       <p class="muted small" style="margin:2px 0 0">${t("Always translated.")}</p>
-      <label class="check look-sub"><input type="checkbox" id="pf-tall" data-keep ${o.more?.[TALL] !== false ? "checked" : ""}/> ${t("Read taller subtitle stacks")}</label>
       ${headings.map((h) => `
       <div style="font-weight:600;margin-top:16px">${t(CONTENT_GROUPS[h])}</div>
       ${switches.filter((g) => g.group === h).map((g) => `
       <label class="check" style="margin-top:8px"><input type="checkbox" data-switch="${AS.esc(g.id)}" data-keep ${switchReplaced(g) ? "disabled" : switchOn(g) ? "checked" : ""}/> ${t(CONTENT_TEXT[g.id][0])}</label>
-      <p class="muted small" style="margin:2px 0 0">${t(CONTENT_TEXT[g.id][1])}</p>`).join("")}`).join("")}
+      <p class="muted small" style="margin:2px 0 0">${t(CONTENT_TEXT[g.id][1])}</p>
+      ${readerField(switchReaders(g))}`).join("")}`).join("")}
       <button class="btn" id="pf-dialogue-only" data-keep style="margin-top:12px">${t("Dialogue only")}</button>
       <p class="muted small" style="margin:6px 0 0">${t("Turns off everything here except the dialogue and subtitles.")}</p>
     </div>` : "";
@@ -3006,12 +3096,14 @@ async function renderPages() {
     <div class="card">
       <label class="check" style="font-weight:600"><input type="checkbox" data-more="${AS.esc(opt.id)}" ${isReplaced(opt.id) ? "disabled" : isOn(opt) ? "checked" : ""}/> ${AS.esc(scriptText(opt.name) || opt.id)}</label>
       ${scriptText(opt.about) ? `<p class="muted small" style="margin:6px 0 0">${AS.esc(scriptText(opt.about))}</p>` : ""}
+      ${readerField(["page:" + opt.id])}
     </div>`).join("");
   f.innerHTML = content + declared + `
     <div class="card">
       <div class="field"><label>${t("Title font")}</label><select id="pf-title">${fontOptions(o.title_font)}</select></div>
       <div class="field" style="margin-top:10px"><label>${t("Reason and button font")}</label><select id="pf-text">${fontOptions(o.text_font)}</select></div>
     </div>`;
+  bindReaders(f);
   f.querySelectorAll("[data-more]").forEach((el) => el.addEventListener("change", () => {
     o.more[el.dataset.more] = el.checked;
     setShown("page", el.dataset.more, el.checked);
@@ -3027,14 +3119,6 @@ async function renderPages() {
     // (a switch that replaces others, "Brief text only": their boxes drawn again, off or back as they were)
     if (g.pages.some((id) => script.options.some((opt) => opt.id === id && opt.replaces))) renderPages();
   }));
-  // (the subtitles' lines stacked up high, read up from their bottom line: the core's tall_stacks, on
-  // unless set; off, only the subtitles area's own height. Saved with the profile's page switches)
-  $("pf-tall")?.addEventListener("change", (e) => {
-    o.more = o.more || {};
-    o.more[TALL] = e.target.checked;
-    setShown("page", TALL, e.target.checked);
-    save();
-  });
   if ($("pf-dialogue-only")) $("pf-dialogue-only").addEventListener("click", () => {
     for (const g of switches) setSwitch(g, false);
     for (const opt of script.options) { o.more[opt.id] = false; setShown("page", opt.id, false); }
@@ -3064,7 +3148,7 @@ function applyTheme() {
 function lockControls() {
   const on = locked();
   document.querySelectorAll("#tab-areas, #tab-pages").forEach((tab) =>
-    tab.querySelectorAll("input:not(.en):not([data-more]):not([data-keep]), select:not([data-more]), textarea, button:not([data-copy]):not([data-keep])").forEach((el) => { el.disabled = on || el.dataset.matched === "1"; }));
+    tab.querySelectorAll("input:not(.en):not([data-more]):not([data-keep]), select:not([data-more]):not([data-keep]), textarea, button:not([data-copy]):not([data-keep])").forEach((el) => { el.disabled = on || el.dataset.matched === "1"; }));
   $("add-area").disabled = on;
   // (its boxes can't be moved or resized, so the hint about doing that is gone too)
   $("drag-hint").hidden = on;
@@ -3089,6 +3173,7 @@ function useSchema(sc) {
   STYLE_FIELDS = items("style").map((i) => [i.key, i.label, i.kind, i.min, i.max, i.step]);
   TIMING_ITEMS = items("timing");
   STREAM_ITEMS = items("streaming");
+  READERS = sc.readers || null;
   FPS_CORNERS = pairs(items("preview").find((i) => i.key === "fps_corner")?.options);
   SNAP_SERVICES = sc.snap_services;
   SNAP_READS = sc.snap_reads_picture;
