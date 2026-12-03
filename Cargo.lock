@@ -5034,8 +5034,6 @@ dependencies = [
 [[package]]
 name = "ort"
 version = "2.0.0-rc.15"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "37c87aa7a90b7ff3e0fe36cccd475df8d67f15f07f4d6c370c4b38464232813c"
 dependencies = [
  "ndarray",
  "ort-sys",
@@ -8399,7 +8397,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vi-translator"
-version = "2.0.3"
+version = "2.0.5"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -8465,7 +8463,7 @@ dependencies = [
 
 [[package]]
 name = "vi-translator-decode"
-version = "2.0.3"
+version = "2.0.5"
 dependencies = [
  "moq-vaapi",
  "openh264",
@@ -8474,7 +8472,7 @@ dependencies = [
 
 [[package]]
 name = "vi-translator-ps"
-version = "2.0.3"
+version = "2.0.5"
 dependencies = [
  "cc",
  "if-addrs",

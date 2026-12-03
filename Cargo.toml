@@ -10,7 +10,7 @@ default-members = ["src-tauri", "ps", "decode"]
 
 [workspace.package]
 # the app's version (the release workflow sets it from the tag)
-version = "2.0.3"
+version = "2.0.5"
 
 # Optimise dependencies even in debug builds (image scaling and ONNX glue are slow unoptimised).
 [profile.dev.package."*"]
@@ -19,3 +19,8 @@ opt-level = 2
 # our own pixel loops (preview shrinking, OCR prep) need some optimisation even in dev builds
 [profile.dev]
 opt-level = 1
+
+# ONNX Runtime's Rust crate as the core keeps it (core/vendor/ort): no CPU memory arena (the app grew to 2.5 GB),
+# and on Apple's systems the CPU, not CoreML
+[patch.crates-io]
+ort = { path = "core/vendor/ort" }

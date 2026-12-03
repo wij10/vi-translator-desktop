@@ -1005,12 +1005,50 @@ fn ocr_loop(app: AppHandle, ctx: engine::Context, shared: Arc<Shared>) {
         if let Some(f) = &frame {
             last_seq = f.seq;
         }
-        let wait = match &frame {
+        // (a reading that panics is that reading lost, not the reader: it ended this loop, and the app read and
+        // translated nothing more until it was started again. The panic is in panics.log.)
+        let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &frame {
             Some(f) => reader.step(engine::Input::Frame(f, &ocr)),
             None => reader.step(engine::Input::Nothing),
-        };
+        }));
+        let wait = step.unwrap_or_else(|_| {
+            let _ = app.emit("status-msg", "A reading failed and was skipped (see panics.log in the app's data folder).");
+            Duration::from_millis(200)
+        });
         std::thread::sleep(wait);
     }
+}
+
+/// Every panic, on any thread, with where it happened and its backtrace, in panics.log in the data folder (the
+/// app has no console: a panic's message went nowhere, and a thread that panicked just stopped).
+fn log_panics() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let bt = std::backtrace::Backtrace::force_capture();
+        let text = format!(
+            "---- {} panic on thread '{}' (v{})
+{}
+{}
+",
+            chrono_now(),
+            thread,
+            env!("CARGO_PKG_VERSION"),
+            info,
+            bt
+        );
+        let path = data_dir().join("panics.log");
+        // (kept small: the newest at the end, the file cut to its last 2 MB)
+        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        let keep = if old.len() > 2_000_000 { old[old.len() - 1_000_000..].to_string() } else { old };
+        let _ = std::fs::write(&path, keep + &text);
+        default(info);
+    }));
+}
+
+/// The local time as "YYYY-MM-DD HH:MM:SS" (seconds since the epoch where the clock can't be read).
+fn chrono_now() -> String {
+    crate::debug_frames::timestamp()
 }
 
 /// How the app keeps up, over the last minute (see vi_translator_core::perf).
@@ -1651,6 +1689,7 @@ fn test_image(path: &str, area_id: &str) -> anyhow::Result<()> {
 
 fn main() {
     move_old_folders();
+    log_panics();
     let args: Vec<String> = std::env::args().collect();
     // `--screen-copy "Window title" out.png`: copy that window's area of the screen (overlays included).
     if let Some(i) = args.iter().position(|a| a == "--screen-copy") {
